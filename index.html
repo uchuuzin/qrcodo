@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>見取りQRコード生成アプリ</title>
+    <!-- Tailwind CSS (レスポンシブデザインとスタイリング用) --><script src="https://cdn.tailwindcss.com"></script>
+    <!-- QRコード生成ライブラリ --><script src="https://cdn.jsdelivr.net/npm/qrcode.js@0.0.2/qrcode.min.js"></script>
+    <!-- html2canvasライブラリ (画面キャプチャ用) --><script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <style>
+        /* フォント設定 */
+        body { font-family: 'Inter', sans-serif; background-color: #f7f7f7; }
+        
+        /* 3Dコンテナの基本設定 */
+        .mitori-qr-container {
+            perspective: 1000px;
+            width: 300px; 
+            height: 300px;
+            margin: 4rem auto 0 auto;
+            position: relative;
+        }
+
+        /* 立方体（3D空間）の設定 */
+        .cube {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            transform-style: preserve-3d;
+            /* 初期角度は維持 */
+            transform: rotateX(-30deg) rotateY(45deg); 
+        }
+
+        /* 各面（QRコードを貼る場所）の共通設定 */
+        .qr-face {
+            position: absolute;
+            width: 300px;
+            height: 300px;
+            /* 上下に5pxのパディングを追加して全体を縮小 */
+            padding: 5px 0; 
+            display: flex;
+            flex-direction: column; 
+            justify-content: flex-start; 
+            align-items: center;
+            border: 2px solid #1f2937; 
+            background-color: white;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        /* 各面のラベル（重なり防止のため、QRコードの上部に固定） */
+        .qr-face .face-label {
+            margin-top: 2px;
+            margin-bottom: 5px; /* QRコードとの間に十分な余白 */
+            text-align: center;
+            padding: 2px 5px;
+            border-radius: 3px;
+            background-color: rgba(255, 255, 255, 0.9); 
+            font-size: 0.75rem; /* さらに小さく */
+            font-weight: 600;
+            z-index: 10; 
+        }
+        
+        /* QRコードのキャンバスを中央に配置するための調整 */
+        .qr-face > div[id^="qrcode-"] {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-grow: 1; /* 残りのスペースを埋める */
+            width: 100%;
+        }
+
+        /* QRコードの画像自体がはみ出さないように調整 */
+        .qr-face canvas {
+            width: 75% !important; /* さらに小さくして余白を確保 */
+            height: 75% !important;
+            margin: auto; /* 中央寄せを確実にする */
+        }
+        
+        /* --- C1: 左（正面）の面の変形 --- */
+        #qr-c1 {
+            transform: rotateY(-90deg) translateZ(150px); 
+            background-color: #fafafa;
+        }
+
+        /* C2: 上の面の変形 */
+        #qr-c2 {
+            transform: rotateX(90deg) translateZ(150px);
+            background-color: #ffffff; 
+        }
+
+        /* C3: 右（側面）の面の変形 */
+        #qr-c3 {
+            transform: translateZ(150px);
+            background-color: #f2f2f2; 
+        }
+
+        /* 個別ダウンロードボタンのスタイル（画像保存時は非表示になる） */
+        .download-btn {
+            @apply px-2 py-1 text-xs bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition duration-150 mb-1; 
+        }
+        /* 全体保存ボタンのスタイル */
+        #download-mitori-qr {
+            @apply block mx-auto mt-6 mb-4 px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition duration-150;
+            max-width: fit-content;
+        }
+        
+        /* マウスドラッグのヒントは削除されましたが、予備としてIDは残します */
+        #drag-hint {
+            display: none; /* 完全に非表示 */
+        }
+
+        /* 情報パネルのスタイル (以降は変更なし) */
+        .info-panel {
+            max-width: 800px;
+        }
+        .code-info {
+            background-color: #fff;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            margin-top: 1rem;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+        .face-label-text { 
+            font-weight: bold;
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+
+        #verification-area {
+            background-color: #fff;
+            padding: 2rem;
+            border-radius: 0.75rem;
+            margin-top: 3rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        #upload-status {
+            min-height: 2rem;
+        }
+    </style>
+</head>
+<body class="p-4">
+
+    <div class="info-panel mx-auto">
+        <h1 class="text-3xl font-extrabold text-center mb-6 text-gray-800">
+            見取りQRコード (Mitori-QR) 生成デモ
+        </h1>
+        <p class="text-center text-gray-600 mb-8">
+            これは、平面に3倍の情報を格納する新しいコード形式のデモンストレーションです。
+        </p>
+
+        <!-- 見取りQRコードの表示エリア --><div class="mitori-qr-container" id="mitori-qr-capture-area">
+            <div class="cube">
+                <!-- C1: 左（正面）の面 (YouTube URL) --><div id="qr-c1" class="qr-face">
+                    <span class="face-label text-blue-600">C1: YouTube URL (左面)</span>
+                    <div id="qrcode-c1"></div>
+                    <!-- 個別保存ボタンはここに残しつつ、キャプチャ時は非表示にする -->
+                    <button class="download-btn" data-target="qrcode-c1" data-label="C1_YouTube">個別画像を保存 (PNG)</button>
+                </div>
+
+                <!-- C2: 上の面 (制作者・時間) --><div id="qr-c2" class="qr-face">
+                    <span class="face-label text-green-600">C2: 制作者情報 (上面)</span>
+                    <div id="qrcode-c2"></div>
+                    <button class="download-btn" data-target="qrcode-c2" data-label="C2_Creator">個別画像を保存 (PNG)</button>
+                </div>
+
+                <!-- C3: 右（側面）の面 (認証情報) --><div id="qr-c3" class="qr-face">
+                    <span class="face-label text-red-600">C3: 認証情報 (右面)</span>
+                    <div id="qrcode-c3"></div>
+                    <button class="download-btn" data-target="qrcode-c3" data-label="C3_Certification">個別画像を保存 (PNG)</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- マウスドラッグのヒントを完全に削除しました。 --><p class="text-center text-sm mt-4 text-gray-500 hidden" id="drag-hint">
+            マウスでドラッグしてコードを回転させることも可能です。（対応ブラウザのみ）
+        </p>
+        
+        <!-- 立体全体を保存するボタン --><button id="download-mitori-qr">立体全体を画像で保存 (PNG)</button>
+
+
+        <!-- 格納情報一覧 --><h2 class="text-xl font-semibold mt-12 mb-4 text-gray-700">格納データ一覧 (作成情報)</h2>
+        
+        <div class="code-info">
+            <span class="text-blue-600 face-label-text">C1 (左面): YouTube URL</span>
+            <p id="data-c1" class="break-all text-sm text-gray-800"></p>
+        </div>
+        
+        <div class="code-info">
+            <span class="text-green-600 face-label-text">C2 (上面): 制作者・作成時間</span>
+            <p id="data-c2" class="break-all text-sm text-gray-800"></p>
+        </div>
+        
+        <div class="code-info">
+            <span class="text-red-600 face-label-text">C3 (右面): 認証/証明書</span>
+            <p id="data-c3" class="break-all text-sm text-gray-800"></p>
+        </div>
+
+        <!-- 読み取り検証エリア（シミュレーション） --><div id="verification-area">
+            <h2 class="text-xl font-semibold mb-4 text-gray-700">読み取り検証シミュレーション</h2>
+            <p class="text-sm text-gray-600 mb-4">
+                【重要】ブラウザの制約上、実際の画像解析はできません。ここでは、**印刷したコードを撮影し、その画像をアップロード**することで、**各面が読み取れたと仮定した結果**を表示します。
+            </p>
+            <input type="file" id="image-upload" accept="image/*" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+            <p id="upload-status" class="mt-4 text-sm font-medium"></p>
+
+            <div id="verification-results" class="hidden mt-6 p-4 border rounded-lg bg-gray-50">
+                <p class="font-bold text-lg text-gray-700 mb-3">検証結果（画像解析シミュレーション）</p>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="p-3 bg-blue-100 rounded-md">
+                        <span class="font-bold text-blue-700">C1 (左面) 復元データ:</span>
+                        <p id="result-c1" class="break-all text-xs text-gray-800"></p>
+                    </div>
+                    <div class="p-3 bg-green-100 rounded-md">
+                        <span class="font-bold text-green-700">C2 (上面) 復元データ:</span>
+                        <p id="result-c2" class="break-all text-xs text-gray-800"></p>
+                    </div>
+                    <div class="p-3 bg-red-100 rounded-md">
+                        <span class="font-bold text-red-700">C3 (右面) 復元データ:</span>
+                        <p id="result-c3" class="break-all text-xs text-gray-800"></p>
+                    </div>
+                </div>
+                <p id="verification-message" class="mt-4 font-bold text-center text-green-700"></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 格納するデータの定義 ---
+        const youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"; // 例のYouTube URL
+        const createdTime = new Date().toLocaleString('ja-JP', {
+            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+        });
+        const creatorInfo = `制作者: C-kun, 作成時間: ${createdTime}`;
+        
+        // C3: 認証情報（ここでは、データのハッシュ値とタイムスタンプを組み合わせた模擬証明書を使用）
+        const dataHash = btoa(youtubeUrl + creatorInfo).substring(0, 16);
+        const certification = `MitoriQR-Cert|Ver1.0|Hash:${dataHash}|Time:${Date.now()}`;
+
+        const data = {
+            c1: youtubeUrl,
+            c2: creatorInfo,
+            c3: certification
+        };
+
+        // DOMに表示 (作成情報)
+        document.getElementById('data-c1').textContent = data.c1;
+        document.getElementById('data-c2').textContent = data.c2;
+        document.getElementById('data-c3').textContent = data.c3;
+
+        // --- 2. QRコードの生成 ---
+        function generateQRCode(elementId, text) {
+            // 既存のQRコードがあれば削除してから再生成 (コードの再実行時に必要)
+            const container = document.getElementById(elementId);
+            while (container.firstChild) {
+                container.removeChild(container.firstChild);
+            }
+            return new QRCode(document.getElementById(elementId), {
+                text: text,
+                width: 200, // QRコードのサイズを調整
+                height: 200, // QRコードのサイズを調整
+                colorDark : "#000000",
+                colorLight : "#ffffff",
+                correctLevel : QRCode.CorrectLevel.L
+            });
+        }
+
+        // 各面にQRコードを生成
+        const qrC1 = generateQRCode('qrcode-c1', data.c1);
+        const qrC2 = generateQRCode('qrcode-c2', data.c2);
+        const qrC3 = generateQRCode('qrcode-c3', data.c3);
+        
+        
+        // --- 3. 3D回転機能の追加 (マウス操作で立体を回転させる) ---
+        const cube = document.querySelector('.cube');
+        let isDragging = false;
+        let startX, startY;
+        let rotationX = -30; // 初期角度
+        let rotationY = 45;  // 初期角度
+
+        const applyRotation = () => {
+             cube.style.transform = `rotateX(${rotationX}deg) rotateY(${rotationY}deg)`;
+        };
+        applyRotation(); // 初回適用
+
+        // マウス/タッチ操作イベントリスナー... (変更なし)
+        document.addEventListener('mousedown', (e) => {
+            // mitori-qr-capture-area内でのみドラッグを有効にする
+            if (!document.getElementById('mitori-qr-capture-area').contains(e.target)) return;
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            cube.style.cursor = 'grabbing';
+            e.preventDefault();
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            const deltaX = e.clientX - startX;
+            const deltaY = e.clientY - startY;
+
+            rotationY += deltaX * 0.5;
+            rotationX -= deltaY * 0.5;
+            
+            applyRotation();
+
+            startX = e.clientX;
+            startY = e.clientY;
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDragging = false;
+            cube.style.cursor = 'grab';
+        });
+
+        document.addEventListener('touchstart', (e) => {
+            if (!document.getElementById('mitori-qr-capture-area').contains(e.target)) return;
+            isDragging = true;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            e.preventDefault();
+        }, { passive: false });
+
+        document.addEventListener('touchmove', (e) => {
+            if (!isDragging) return;
+            const deltaX = e.touches[0].clientX - startX;
+            const deltaY = e.touches[0].clientY - startY;
+
+            rotationY += deltaX * 0.5;
+            rotationX -= deltaY * 0.5;
+
+            applyRotation();
+
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+        }, { passive: false });
+
+        document.addEventListener('touchend', () => {
+            isDragging = false;
+        });
+
+
+        // --- 4. 画像保存機能の追加 ---
+        
+        // UI要素を一時的に非表示/表示するヘルパー関数 (display: none を使用してキャプチャを回避)
+        function toggleCaptureUI(hide) {
+            const displayStyle = hide ? 'none' : 'block';
+            
+            // 1. 各面内の要素 (ラベルと個別ダウンロードボタン)
+            // visibility: hidden のまま
+            const visibilityStyle = hide ? 'hidden' : 'visible';
+            document.querySelectorAll('.qr-face .face-label, .qr-face .download-btn').forEach(el => {
+                el.style.visibility = visibilityStyle;
+            });
+            
+            // 2. 3Dキューブの外にある要素 (全体保存ボタン)
+            // display: none で確実に取り除く
+            const downloadButton = document.getElementById('download-mitori-qr');
+            if (downloadButton) {
+                downloadButton.style.display = hide ? 'none' : 'block';
+            }
+            
+            // 3. (削除された)ドラッグのヒント
+            const dragHint = document.getElementById('drag-hint');
+             if (dragHint) {
+                dragHint.style.display = 'none'; // 常に非表示
+            }
+        }
+
+        // 個別QRコードを保存する機能 (変更なし)
+        document.querySelectorAll('.download-btn').forEach(button => {
+            button.addEventListener('click', (e) => {
+                const targetId = e.target.getAttribute('data-target');
+                const label = e.target.getAttribute('data-label');
+                const container = document.getElementById(targetId);
+                const canvas = container.querySelector('canvas');
+                
+                if (canvas) {
+                    const imageURL = canvas.toDataURL('image/png');
+                    const link = document.createElement('a');
+                    
+                    link.download = `MitoriQR_Face_${label}_${Date.now()}.png`;
+                    link.href = imageURL;
+                    
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                } else {
+                    console.error("QRコードのCanvas要素が見つかりません。");
+                }
+            });
+        });
+
+        // 立体全体を保存する機能 (UI要素を非表示にしてからキャプチャ)
+        document.getElementById('download-mitori-qr').addEventListener('click', () => {
+            const captureArea = document.getElementById('mitori-qr-capture-area'); 
+            
+            // 1. キャプチャ対象外のUI要素を非表示にする (ボタン自体を含む)
+            toggleCaptureUI(true);
+
+            // html2canvasを実行する前に、一時的にキューブのCSSを調整する
+            const originalMargin = captureArea.style.margin;
+            captureArea.style.margin = '4rem auto 4rem auto'; // キャプチャエリア上下に十分な余白を確保
+
+            html2canvas(captureArea, {
+                // 背景色を透過に設定
+                backgroundColor: null, 
+                useCORS: true,
+                // キャプチャエリアのみを対象とする
+                logging: false,
+            }).then(canvas => {
+                // 2. キャプチャ完了後、UI要素とCSSを元に戻す
+                toggleCaptureUI(false); 
+                captureArea.style.margin = originalMargin;
+
+                // 3. ダウンロード処理
+                const imageURL = canvas.toDataURL('image/png');
+                const link = document.createElement('a');
+                link.download = `MitoriQR_Full3D_${Date.now()}.png`;
+                link.href = imageURL;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            });
+        });
+
+
+        // --- 5. 読み取り検証シミュレーション機能 ---
+        document.getElementById('image-upload').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            const status = document.getElementById('upload-status');
+            const resultsDiv = document.getElementById('verification-results');
+            const message = document.getElementById('verification-message');
+            
+            if (file) {
+                status.textContent = `ファイルをアップロードしました: ${file.name}。検証を開始します...`;
+                status.classList.remove('text-red-500', 'text-green-500');
+                status.classList.add('text-gray-600');
+
+                setTimeout(() => {
+                    resultsDiv.classList.remove('hidden');
+
+                    document.getElementById('result-c1').textContent = data.c1;
+                    document.getElementById('result-c2').textContent = data.c2;
+                    document.getElementById('result-c3').textContent = data.c3;
+
+                    const re_dataHash = btoa(data.c1 + data.c2).substring(0, 16);
+                    if (data.c3.includes(`Hash:${re_dataHash}`)) {
+                        message.textContent = "✅ 検証成功！3面すべての情報が復元され、認証情報も一致しました。";
+                        message.classList.remove('text-red-700');
+                        message.classList.add('text-green-700');
+                    } else {
+                        message.textContent = "❌ 検証失敗。データは復元されましたが、認証情報が一致しません。";
+                        message.classList.remove('text-green-700');
+                        message.classList.add('text-red-700');
+                    }
+
+                    status.textContent = `検証が完了しました。結果を下に表示。`;
+                    status.classList.remove('text-gray-600');
+                    status.classList.add('text-green-500');
+
+                }, 500);
+
+            } else {
+                status.textContent = "ファイルが選択されていません。";
+                status.classList.remove('text-green-500');
+                status.classList.add('text-red-500');
+                resultsDiv.classList.add('hidden');
+            }
+        });
+
+    </script>
+</body>
+</html>
