@@ -3,470 +3,573 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>見取りQRコード生成アプリ</title>
-    <!-- Tailwind CSS (レスポンシブデザインとスタイリング用) --><script src="https://cdn.tailwindcss.com"></script>
-    <!-- QRコード生成ライブラリ --><script src="https://cdn.jsdelivr.net/npm/qrcode.js@0.0.2/qrcode.min.js"></script>
-    <!-- html2canvasライブラリ (画面キャプチャ用) --><script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <title>QRコード作成・読み取り Webアプリ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- qrcodejs for Generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- jsQR for Image/Camera Scanning -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <style>
-        /* フォント設定 */
-        body { font-family: 'Inter', sans-serif; background-color: #f7f7f7; }
-        
-        /* 3Dコンテナの基本設定 */
-        .mitori-qr-container {
-            perspective: 1000px;
-            width: 300px; 
-            height: 300px;
-            margin: 4rem auto 0 auto;
-            position: relative;
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
-
-        /* 立方体（3D空間）の設定 */
-        .cube {
-            width: 100%;
-            height: 100%;
-            position: absolute;
-            transform-style: preserve-3d;
-            /* 初期角度は維持 */
-            transform: rotateX(-30deg) rotateY(45deg); 
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
         }
-
-        /* 各面（QRコードを貼る場所）の共通設定 */
-        .qr-face {
-            position: absolute;
-            width: 300px;
-            height: 300px;
-            /* 上下に5pxのパディングを追加して全体を縮小 */
-            padding: 5px 0; 
-            display: flex;
-            flex-direction: column; 
-            justify-content: flex-start; 
-            align-items: center;
-            border: 2px solid #1f2937; 
-            background-color: white;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
         }
-
-        /* 各面のラベル（重なり防止のため、QRコードの上部に固定） */
-        .qr-face .face-label {
-            margin-top: 2px;
-            margin-bottom: 5px; /* QRコードとの間に十分な余白 */
-            text-align: center;
-            padding: 2px 5px;
-            border-radius: 3px;
-            background-color: rgba(255, 255, 255, 0.9); 
-            font-size: 0.75rem; /* さらに小さく */
-            font-weight: 600;
-            z-index: 10; 
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
         }
-        
-        /* QRコードのキャンバスを中央に配置するための調整 */
-        .qr-face > div[id^="qrcode-"] {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            flex-grow: 1; /* 残りのスペースを埋める */
-            width: 100%;
-        }
-
-        /* QRコードの画像自体がはみ出さないように調整 */
-        .qr-face canvas {
-            width: 75% !important; /* さらに小さくして余白を確保 */
-            height: 75% !important;
-            margin: auto; /* 中央寄せを確実にする */
-        }
-        
-        /* --- C1: 左（正面）の面の変形 --- */
-        #qr-c1 {
-            transform: rotateY(-90deg) translateZ(150px); 
-            background-color: #fafafa;
-        }
-
-        /* C2: 上の面の変形 */
-        #qr-c2 {
-            transform: rotateX(90deg) translateZ(150px);
-            background-color: #ffffff; 
-        }
-
-        /* C3: 右（側面）の面の変形 */
-        #qr-c3 {
-            transform: translateZ(150px);
-            background-color: #f2f2f2; 
-        }
-
-        /* 個別ダウンロードボタンのスタイル（画像保存時は非表示になる） */
-        .download-btn {
-            @apply px-2 py-1 text-xs bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition duration-150 mb-1; 
-        }
-        /* 全体保存ボタンのスタイル */
-        #download-mitori-qr {
-            @apply block mx-auto mt-6 mb-4 px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition duration-150;
-            max-width: fit-content;
-        }
-        
-        /* マウスドラッグのヒントは削除されましたが、予備としてIDは残します */
-        #drag-hint {
-            display: none; /* 完全に非表示 */
-        }
-
-        /* 情報パネルのスタイル (以降は変更なし) */
-        .info-panel {
-            max-width: 800px;
-        }
-        .code-info {
-            background-color: #fff;
-            padding: 1rem;
-            border-radius: 0.5rem;
-            margin-top: 1rem;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-        }
-        .face-label-text { 
-            font-weight: bold;
-            display: block;
-            margin-bottom: 0.5rem;
-        }
-
-        #verification-area {
-            background-color: #fff;
-            padding: 2rem;
-            border-radius: 0.75rem;
-            margin-top: 3rem;
-            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-        }
-        #upload-status {
-            min-height: 2rem;
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
         }
     </style>
 </head>
-<body class="p-4">
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col justify-between">
 
-    <div class="info-panel mx-auto">
-        <h1 class="text-3xl font-extrabold text-center mb-6 text-gray-800">
-            見取りQRコード (Mitori-QR) 生成デモ
-        </h1>
-        <p class="text-center text-gray-600 mb-8">
-            これは、平面に3倍の情報を格納する新しいコード形式のデモンストレーションです。
-        </p>
-
-        <!-- 見取りQRコードの表示エリア --><div class="mitori-qr-container" id="mitori-qr-capture-area">
-            <div class="cube">
-                <!-- C1: 左（正面）の面 (YouTube URL) --><div id="qr-c1" class="qr-face">
-                    <span class="face-label text-blue-600">C1: YouTube URL (左面)</span>
-                    <div id="qrcode-c1"></div>
-                    <!-- 個別保存ボタンはここに残しつつ、キャプチャ時は非表示にする -->
-                    <button class="download-btn" data-target="qrcode-c1" data-label="C1_YouTube">個別画像を保存 (PNG)</button>
+    <!-- Header -->
+    <header class="bg-white shadow-sm border-b border-slate-200 sticky top-0 z-50">
+        <div class="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-indigo-600 text-white p-2.5 rounded-xl flex items-center justify-center shadow-md shadow-indigo-100">
+                    <i class="fa-solid font-bold fa-qrcode text-xl"></i>
                 </div>
-
-                <!-- C2: 上の面 (制作者・時間) --><div id="qr-c2" class="qr-face">
-                    <span class="face-label text-green-600">C2: 制作者情報 (上面)</span>
-                    <div id="qrcode-c2"></div>
-                    <button class="download-btn" data-target="qrcode-c2" data-label="C2_Creator">個別画像を保存 (PNG)</button>
-                </div>
-
-                <!-- C3: 右（側面）の面 (認証情報) --><div id="qr-c3" class="qr-face">
-                    <span class="face-label text-red-600">C3: 認証情報 (右面)</span>
-                    <div id="qrcode-c3"></div>
-                    <button class="download-btn" data-target="qrcode-c3" data-label="C3_Certification">個別画像を保存 (PNG)</button>
+                <div>
+                    <h1 class="text-xl font-bold text-slate-900 tracking-tight">QR Toolbox</h1>
+                    <p class="text-xs text-slate-500">作成 & 読み取り ツール</p>
                 </div>
             </div>
-        </div>
-        
-        <!-- マウスドラッグのヒントを完全に削除しました。 --><p class="text-center text-sm mt-4 text-gray-500 hidden" id="drag-hint">
-            マウスでドラッグしてコードを回転させることも可能です。（対応ブラウザのみ）
-        </p>
-        
-        <!-- 立体全体を保存するボタン --><button id="download-mitori-qr">立体全体を画像で保存 (PNG)</button>
-
-
-        <!-- 格納情報一覧 --><h2 class="text-xl font-semibold mt-12 mb-4 text-gray-700">格納データ一覧 (作成情報)</h2>
-        
-        <div class="code-info">
-            <span class="text-blue-600 face-label-text">C1 (左面): YouTube URL</span>
-            <p id="data-c1" class="break-all text-sm text-gray-800"></p>
-        </div>
-        
-        <div class="code-info">
-            <span class="text-green-600 face-label-text">C2 (上面): 制作者・作成時間</span>
-            <p id="data-c2" class="break-all text-sm text-gray-800"></p>
-        </div>
-        
-        <div class="code-info">
-            <span class="text-red-600 face-label-text">C3 (右面): 認証/証明書</span>
-            <p id="data-c3" class="break-all text-sm text-gray-800"></p>
-        </div>
-
-        <!-- 読み取り検証エリア（シミュレーション） --><div id="verification-area">
-            <h2 class="text-xl font-semibold mb-4 text-gray-700">読み取り検証シミュレーション</h2>
-            <p class="text-sm text-gray-600 mb-4">
-                【重要】ブラウザの制約上、実際の画像解析はできません。ここでは、**印刷したコードを撮影し、その画像をアップロード**することで、**各面が読み取れたと仮定した結果**を表示します。
-            </p>
-            <input type="file" id="image-upload" accept="image/*" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
-            <p id="upload-status" class="mt-4 text-sm font-medium"></p>
-
-            <div id="verification-results" class="hidden mt-6 p-4 border rounded-lg bg-gray-50">
-                <p class="font-bold text-lg text-gray-700 mb-3">検証結果（画像解析シミュレーション）</p>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div class="p-3 bg-blue-100 rounded-md">
-                        <span class="font-bold text-blue-700">C1 (左面) 復元データ:</span>
-                        <p id="result-c1" class="break-all text-xs text-gray-800"></p>
-                    </div>
-                    <div class="p-3 bg-green-100 rounded-md">
-                        <span class="font-bold text-green-700">C2 (上面) 復元データ:</span>
-                        <p id="result-c2" class="break-all text-xs text-gray-800"></p>
-                    </div>
-                    <div class="p-3 bg-red-100 rounded-md">
-                        <span class="font-bold text-red-700">C3 (右面) 復元データ:</span>
-                        <p id="result-c3" class="break-all text-xs text-gray-800"></p>
-                    </div>
-                </div>
-                <p id="verification-message" class="mt-4 font-bold text-center text-green-700"></p>
+            <!-- Tab Buttons -->
+            <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <button id="tab-gen-btn" onclick="switchTab('gen')" class="flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 bg-white text-indigo-600 shadow-sm">
+                    <i class="fa-solid fa-plus-circle"></i>
+                    <span>作成</span>
+                </button>
+                <button id="tab-scan-btn" onclick="switchTab('scan')" class="flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 text-slate-600 hover:text-slate-900">
+                    <i class="fa-solid fa-camera"></i>
+                    <span>読み取り</span>
+                </button>
             </div>
         </div>
-    </div>
+    </header>
 
-    <script>
-        // --- 1. 格納するデータの定義 ---
-        const youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"; // 例のYouTube URL
-        const createdTime = new Date().toLocaleString('ja-JP', {
-            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
-        });
-        const creatorInfo = `制作者: C-kun, 作成時間: ${createdTime}`;
-        
-        // C3: 認証情報（ここでは、データのハッシュ値とタイムスタンプを組み合わせた模擬証明書を使用）
-        const dataHash = btoa(youtubeUrl + creatorInfo).substring(0, 16);
-        const certification = `MitoriQR-Cert|Ver1.0|Hash:${dataHash}|Time:${Date.now()}`;
+    <!-- Main Content -->
+    <main class="max-w-4xl mx-auto px-4 py-8 w-full flex-grow">
 
-        const data = {
-            c1: youtubeUrl,
-            c2: creatorInfo,
-            c3: certification
-        };
+        <!-- Notification Toast -->
+        <div id="toast" class="fixed top-20 right-4 bg-slate-800 text-white px-4 py-3 rounded-xl shadow-lg transform transition-all duration-300 translate-y-[-100px] opacity-0 flex items-center space-x-3 z-50 pointer-events-none">
+            <i id="toast-icon" class="fa-solid fa-check-circle text-emerald-400"></i>
+            <span id="toast-msg" class="text-sm font-medium">メッセージ</span>
+        </div>
 
-        // DOMに表示 (作成情報)
-        document.getElementById('data-c1').textContent = data.c1;
-        document.getElementById('data-c2').textContent = data.c2;
-        document.getElementById('data-c3').textContent = data.c3;
-
-        // --- 2. QRコードの生成 ---
-        function generateQRCode(elementId, text) {
-            // 既存のQRコードがあれば削除してから再生成 (コードの再実行時に必要)
-            const container = document.getElementById(elementId);
-            while (container.firstChild) {
-                container.removeChild(container.firstChild);
-            }
-            return new QRCode(document.getElementById(elementId), {
-                text: text,
-                width: 200, // QRコードのサイズを調整
-                height: 200, // QRコードのサイズを調整
-                colorDark : "#000000",
-                colorLight : "#ffffff",
-                correctLevel : QRCode.CorrectLevel.L
-            });
-        }
-
-        // 各面にQRコードを生成
-        const qrC1 = generateQRCode('qrcode-c1', data.c1);
-        const qrC2 = generateQRCode('qrcode-c2', data.c2);
-        const qrC3 = generateQRCode('qrcode-c3', data.c3);
-        
-        
-        // --- 3. 3D回転機能の追加 (マウス操作で立体を回転させる) ---
-        const cube = document.querySelector('.cube');
-        let isDragging = false;
-        let startX, startY;
-        let rotationX = -30; // 初期角度
-        let rotationY = 45;  // 初期角度
-
-        const applyRotation = () => {
-             cube.style.transform = `rotateX(${rotationX}deg) rotateY(${rotationY}deg)`;
-        };
-        applyRotation(); // 初回適用
-
-        // マウス/タッチ操作イベントリスナー... (変更なし)
-        document.addEventListener('mousedown', (e) => {
-            // mitori-qr-capture-area内でのみドラッグを有効にする
-            if (!document.getElementById('mitori-qr-capture-area').contains(e.target)) return;
-            isDragging = true;
-            startX = e.clientX;
-            startY = e.clientY;
-            cube.style.cursor = 'grabbing';
-            e.preventDefault();
-        });
-
-        document.addEventListener('mousemove', (e) => {
-            if (!isDragging) return;
-            const deltaX = e.clientX - startX;
-            const deltaY = e.clientY - startY;
-
-            rotationY += deltaX * 0.5;
-            rotationX -= deltaY * 0.5;
-            
-            applyRotation();
-
-            startX = e.clientX;
-            startY = e.clientY;
-        });
-
-        document.addEventListener('mouseup', () => {
-            isDragging = false;
-            cube.style.cursor = 'grab';
-        });
-
-        document.addEventListener('touchstart', (e) => {
-            if (!document.getElementById('mitori-qr-capture-area').contains(e.target)) return;
-            isDragging = true;
-            startX = e.touches[0].clientX;
-            startY = e.touches[0].clientY;
-            e.preventDefault();
-        }, { passive: false });
-
-        document.addEventListener('touchmove', (e) => {
-            if (!isDragging) return;
-            const deltaX = e.touches[0].clientX - startX;
-            const deltaY = e.touches[0].clientY - startY;
-
-            rotationY += deltaX * 0.5;
-            rotationX -= deltaY * 0.5;
-
-            applyRotation();
-
-            startX = e.touches[0].clientX;
-            startY = e.touches[0].clientY;
-        }, { passive: false });
-
-        document.addEventListener('touchend', () => {
-            isDragging = false;
-        });
-
-
-        // --- 4. 画像保存機能の追加 ---
-        
-        // UI要素を一時的に非表示/表示するヘルパー関数 (display: none を使用してキャプチャを回避)
-        function toggleCaptureUI(hide) {
-            const displayStyle = hide ? 'none' : 'block';
-            
-            // 1. 各面内の要素 (ラベルと個別ダウンロードボタン)
-            // visibility: hidden のまま
-            const visibilityStyle = hide ? 'hidden' : 'visible';
-            document.querySelectorAll('.qr-face .face-label, .qr-face .download-btn').forEach(el => {
-                el.style.visibility = visibilityStyle;
-            });
-            
-            // 2. 3Dキューブの外にある要素 (全体保存ボタン)
-            // display: none で確実に取り除く
-            const downloadButton = document.getElementById('download-mitori-qr');
-            if (downloadButton) {
-                downloadButton.style.display = hide ? 'none' : 'block';
-            }
-            
-            // 3. (削除された)ドラッグのヒント
-            const dragHint = document.getElementById('drag-hint');
-             if (dragHint) {
-                dragHint.style.display = 'none'; // 常に非表示
-            }
-        }
-
-        // 個別QRコードを保存する機能 (変更なし)
-        document.querySelectorAll('.download-btn').forEach(button => {
-            button.addEventListener('click', (e) => {
-                const targetId = e.target.getAttribute('data-target');
-                const label = e.target.getAttribute('data-label');
-                const container = document.getElementById(targetId);
-                const canvas = container.querySelector('canvas');
+        <!-- TAB 1: GENERATOR -->
+        <section id="tab-gen" class="block space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-8">
                 
-                if (canvas) {
-                    const imageURL = canvas.toDataURL('image/png');
-                    const link = document.createElement('a');
+                <!-- Settings Left Column -->
+                <div class="md:col-span-7 bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
+                    <h2 class="text-lg font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+                        <i class="fa-solid fa-sliders text-indigo-600"></i> QRコードの設定
+                    </h2>
+
+                    <!-- Content Input -->
+                    <div>
+                        <label for="qr-text" class="block text-sm font-medium text-slate-700 mb-2">テキストまたはURL</label>
+                        <textarea id="qr-text" rows="3" class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm transition-all resize-none" placeholder="https://example.com や メモを入力...">https://example.com</textarea>
+                    </div>
+
+                    <!-- Restoration Level (Error Correction) -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="block text-sm font-medium text-slate-700">誤り訂正レベル (復元率)</label>
+                            <span id="ecl-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">高 (約25%)</span>
+                        </div>
+                        <div class="grid grid-cols-4 gap-2">
+                            <button type="button" onclick="setECL('L')" id="ecl-L" class="ecl-btn py-2.5 px-3 border rounded-xl text-center text-xs font-semibold transition-all hover:bg-slate-50 border-slate-200 text-slate-700">
+                                L <span class="block text-[10px] text-slate-400 font-normal">約 7% 復元</span>
+                            </button>
+                            <button type="button" onclick="setECL('M')" id="ecl-M" class="ecl-btn py-2.5 px-3 border rounded-xl text-center text-xs font-semibold transition-all hover:bg-slate-50 border-slate-200 text-slate-700">
+                                M <span class="block text-[10px] text-slate-400 font-normal">約 15% 復元</span>
+                            </button>
+                            <button type="button" onclick="setECL('Q')" id="ecl-Q" class="ecl-btn py-2.5 px-3 border rounded-xl text-center text-xs font-semibold transition-all bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm">
+                                Q <span class="block text-[10px] text-indigo-500 font-normal">約 25% 復元</span>
+                            </button>
+                            <button type="button" onclick="setECL('H')" id="ecl-H" class="ecl-btn py-2.5 px-3 border rounded-xl text-center text-xs font-semibold transition-all hover:bg-slate-50 border-slate-200 text-slate-700">
+                                H <span class="block text-[10px] text-slate-400 font-normal">約 30% 復元</span>
+                            </button>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-2">※ 復元率を高く指定すると汚れや破損に強くなりますが、コードの密度が増します。</p>
+                    </div>
+
+                    <!-- Colors and Size -->
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="qr-size" class="block text-sm font-medium text-slate-700 mb-2">サイズ (px)</label>
+                            <select id="qr-size" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500">
+                                <option value="160">160 x 160</option>
+                                <option value="240" selected>240 x 240</option>
+                                <option value="320">320 x 320</option>
+                                <option value="480">480 x 480</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-2">配色設定</label>
+                            <div class="flex items-center space-x-2">
+                                <input type="color" id="color-dark" value="#000000" class="w-10 h-10 rounded-lg border border-slate-300 cursor-pointer p-1">
+                                <input type="color" id="color-light" value="#ffffff" class="w-10 h-10 rounded-lg border border-slate-300 cursor-pointer p-1">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Preview Right Column -->
+                <div class="md:col-span-5 bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col items-center justify-between text-center min-h-[380px]">
+                    <h3 class="text-sm font-semibold text-slate-500 uppercase tracking-wider w-full text-left">プレビュー</h3>
                     
-                    link.download = `MitoriQR_Face_${label}_${Date.now()}.png`;
-                    link.href = imageURL;
-                    
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
+                    <div class="my-auto flex flex-col items-center justify-center p-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 w-full max-w-[280px] aspect-square">
+                        <div id="qrcode-box" class="p-2 bg-white rounded-xl shadow-sm flex items-center justify-center"></div>
+                    </div>
+
+                    <div class="w-full pt-4 space-y-2">
+                        <button id="download-btn" onclick="downloadQR()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold shadow-md shadow-indigo-100 flex items-center justify-center space-x-2 transition-all">
+                            <i class="fa-solid fa-download"></i>
+                            <span>画像として保存 (PNG)</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: SCANNER -->
+        <section id="tab-scan" class="hidden space-y-6">
+            <div class="max-w-2xl mx-auto bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
+                <!-- Mode Selector -->
+                <div class="flex rounded-xl bg-slate-100 p-1">
+                    <button id="scan-mode-cam" onclick="setScanMode('cam')" class="flex-1 py-2 text-sm font-semibold rounded-lg bg-white text-indigo-600 shadow-sm transition-all">
+                        <i class="fa-solid fa-camera mr-1.5"></i> カメラでスキャン
+                    </button>
+                    <button id="scan-mode-img" onclick="setScanMode('img')" class="flex-1 py-2 text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                        <i class="fa-solid fa-file-image mr-1.5"></i> 画像から読み取り
+                    </button>
+                </div>
+
+                <!-- Camera View -->
+                <div id="scan-cam-container" class="space-y-4">
+                    <div class="relative bg-slate-900 rounded-2xl overflow-hidden aspect-video flex items-center justify-center shadow-inner">
+                        <video id="video" class="w-full h-full object-cover"></video>
+                        <!-- Target Viewfinder Overlay -->
+                        <div id="viewfinder" class="absolute inset-0 border-[32px] border-slate-900/60 flex items-center justify-center pointer-events-none">
+                            <div class="w-48 h-48 border-2 border-indigo-400 rounded-xl relative animate-pulse">
+                                <div class="absolute -top-1 -left-1 w-4 h-4 border-t-4 border-l-4 border-indigo-500"></div>
+                                <div class="absolute -top-1 -right-1 w-4 h-4 border-t-4 border-r-4 border-indigo-500"></div>
+                                <div class="absolute -bottom-1 -left-1 w-4 h-4 border-b-4 border-l-4 border-indigo-500"></div>
+                                <div class="absolute -bottom-1 -right-1 w-4 h-4 border-b-4 border-r-4 border-indigo-500"></div>
+                            </div>
+                        </div>
+                        <!-- Canvas for frame processing -->
+                        <canvas id="hidden-canvas" class="hidden"></canvas>
+                    </div>
+                    <button id="toggle-cam-btn" onclick="toggleCamera()" class="w-full py-3 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-semibold shadow-md flex items-center justify-center space-x-2 transition-all">
+                        <i id="cam-btn-icon" class="fa-solid fa-video"></i>
+                        <span id="cam-btn-text">カメラを起動</span>
+                    </button>
+                </div>
+
+                <!-- Image Upload Area -->
+                <div id="scan-img-container" class="hidden space-y-4">
+                    <div onclick="document.getElementById('file-input').click()" class="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center bg-slate-50 hover:bg-slate-100/80 transition-all cursor-pointer space-y-3">
+                        <div class="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto text-xl">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-semibold text-slate-700">クリックして画像を選択</p>
+                            <p class="text-xs text-slate-400 mt-1">PNG, JPG, WEBP に対応</p>
+                        </div>
+                        <input type="file" id="file-input" accept="image/*" class="hidden" onchange="handleFileUpload(event)">
+                    </div>
+                    <div id="image-preview-box" class="hidden flex justify-center p-2 bg-slate-100 rounded-xl">
+                        <img id="upload-preview" class="max-h-48 rounded-lg object-contain" alt="プレビュー">
+                    </div>
+                </div>
+
+                <!-- Scan Result Section -->
+                <div class="pt-4 border-t border-slate-100 space-y-2">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">読み取り結果</label>
+                    <div class="relative">
+                        <textarea id="scan-result" rows="3" readonly class="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 font-mono resize-none focus:outline-none" placeholder="ここに読み取ったデータが表示されます..."></textarea>
+                        <div id="result-actions" class="hidden absolute bottom-3 right-3 flex space-x-2">
+                            <button onclick="copyResult()" class="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold rounded-lg shadow-sm transition-all flex items-center gap-1.5">
+                                <i class="fa-regular fa-copy"></i> コピー
+                            </button>
+                            <a id="open-link-btn" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-1.5 bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-semibold rounded-lg shadow-sm transition-all flex items-center gap-1.5">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i> 開く
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400">
+        QR Toolbox &copy; 2026 - 安全で便利なQRコード変換ツール
+    </footer>
+
+    <!-- Application Script -->
+    <script>
+        // State Variables
+        let currentTab = 'gen';
+        let currentECL = 'Q'; // L, M, Q, H
+        let qrCodeInstance = null;
+        let isCameraScanning = false;
+        let videoStream = null;
+        let scanAnimationId = null;
+
+        // Correct Mapping for qrcodejs Correction Levels
+        const eclMap = {
+            'L': QRCode.CorrectLevel.L, // ~7%
+            'M': QRCode.CorrectLevel.M, // ~15%
+            'Q': QRCode.CorrectLevel.Q, // ~25%
+            'H': QRCode.CorrectLevel.H  // ~30%
+        };
+
+        const eclDescriptions = {
+            'L': '低 (約7%)',
+            'M': '中 (約15%)',
+            'Q': '高 (約25%)',
+            'H': '最高 (約30%)'
+        };
+
+        // Initialize App
+        window.onload = function() {
+            initGeneratorEvents();
+            generateQR();
+        };
+
+        // Tab Switcher
+        function switchTab(tab) {
+            currentTab = tab;
+            const genTab = document.getElementById('tab-gen');
+            const scanTab = document.getElementById('tab-scan');
+            const genBtn = document.getElementById('tab-gen-btn');
+            const scanBtn = document.getElementById('tab-scan-btn');
+
+            if (tab === 'gen') {
+                genTab.classList.remove('hidden');
+                scanTab.classList.add('hidden');
+
+                genBtn.className = "flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 bg-white text-indigo-600 shadow-sm";
+                scanBtn.className = "flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 text-slate-600 hover:text-slate-900";
+
+                // Stop camera if active
+                stopCamera();
+            } else {
+                genTab.classList.add('hidden');
+                scanTab.classList.remove('hidden');
+
+                scanBtn.className = "flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 bg-white text-indigo-600 shadow-sm";
+                genBtn.className = "flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 text-slate-600 hover:text-slate-900";
+            }
+        }
+
+        // --- GENERATOR LOGIC ---
+
+        function initGeneratorEvents() {
+            document.getElementById('qr-text').addEventListener('input', generateQR);
+            document.getElementById('qr-size').addEventListener('change', generateQR);
+            document.getElementById('color-dark').addEventListener('input', generateQR);
+            document.getElementById('color-light').addEventListener('input', generateQR);
+        }
+
+        function setECL(level) {
+            currentECL = level;
+            document.getElementById('ecl-badge').innerText = eclDescriptions[level];
+
+            // Update UI buttons
+            ['L', 'M', 'Q', 'H'].forEach(l => {
+                const btn = document.getElementById(`ecl-${l}`);
+                const subtext = btn.querySelector('span');
+                if (l === level) {
+                    btn.className = "ecl-btn py-2.5 px-3 border rounded-xl text-center text-xs font-semibold transition-all bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm";
+                    subtext.className = "block text-[10px] text-indigo-500 font-normal";
                 } else {
-                    console.error("QRコードのCanvas要素が見つかりません。");
+                    btn.className = "ecl-btn py-2.5 px-3 border rounded-xl text-center text-xs font-semibold transition-all hover:bg-slate-50 border-slate-200 text-slate-700";
+                    subtext.className = "block text-[10px] text-slate-400 font-normal";
                 }
             });
-        });
 
-        // 立体全体を保存する機能 (UI要素を非表示にしてからキャプチャ)
-        document.getElementById('download-mitori-qr').addEventListener('click', () => {
-            const captureArea = document.getElementById('mitori-qr-capture-area'); 
-            
-            // 1. キャプチャ対象外のUI要素を非表示にする (ボタン自体を含む)
-            toggleCaptureUI(true);
+            generateQR();
+        }
 
-            // html2canvasを実行する前に、一時的にキューブのCSSを調整する
-            const originalMargin = captureArea.style.margin;
-            captureArea.style.margin = '4rem auto 4rem auto'; // キャプチャエリア上下に十分な余白を確保
+        function generateQR() {
+            const container = document.getElementById('qrcode-box');
+            container.innerHTML = "";
 
-            html2canvas(captureArea, {
-                // 背景色を透過に設定
-                backgroundColor: null, 
-                useCORS: true,
-                // キャプチャエリアのみを対象とする
-                logging: false,
-            }).then(canvas => {
-                // 2. キャプチャ完了後、UI要素とCSSを元に戻す
-                toggleCaptureUI(false); 
-                captureArea.style.margin = originalMargin;
+            const text = document.getElementById('qr-text').value.trim();
+            const size = parseInt(document.getElementById('qr-size').value, 10);
+            const colorDark = document.getElementById('color-dark').value;
+            const colorLight = document.getElementById('color-light').value;
 
-                // 3. ダウンロード処理
-                const imageURL = canvas.toDataURL('image/png');
-                const link = document.createElement('a');
-                link.download = `MitoriQR_Full3D_${Date.now()}.png`;
-                link.href = imageURL;
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-            });
-        });
-
-
-        // --- 5. 読み取り検証シミュレーション機能 ---
-        document.getElementById('image-upload').addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            const status = document.getElementById('upload-status');
-            const resultsDiv = document.getElementById('verification-results');
-            const message = document.getElementById('verification-message');
-            
-            if (file) {
-                status.textContent = `ファイルをアップロードしました: ${file.name}。検証を開始します...`;
-                status.classList.remove('text-red-500', 'text-green-500');
-                status.classList.add('text-gray-600');
-
-                setTimeout(() => {
-                    resultsDiv.classList.remove('hidden');
-
-                    document.getElementById('result-c1').textContent = data.c1;
-                    document.getElementById('result-c2').textContent = data.c2;
-                    document.getElementById('result-c3').textContent = data.c3;
-
-                    const re_dataHash = btoa(data.c1 + data.c2).substring(0, 16);
-                    if (data.c3.includes(`Hash:${re_dataHash}`)) {
-                        message.textContent = "✅ 検証成功！3面すべての情報が復元され、認証情報も一致しました。";
-                        message.classList.remove('text-red-700');
-                        message.classList.add('text-green-700');
-                    } else {
-                        message.textContent = "❌ 検証失敗。データは復元されましたが、認証情報が一致しません。";
-                        message.classList.remove('text-green-700');
-                        message.classList.add('text-red-700');
-                    }
-
-                    status.textContent = `検証が完了しました。結果を下に表示。`;
-                    status.classList.remove('text-gray-600');
-                    status.classList.add('text-green-500');
-
-                }, 500);
-
-            } else {
-                status.textContent = "ファイルが選択されていません。";
-                status.classList.remove('text-green-500');
-                status.classList.add('text-red-500');
-                resultsDiv.classList.add('hidden');
+            if (!text) {
+                container.innerHTML = `<p class="text-xs text-slate-400">テキストを入力してください</p>`;
+                return;
             }
-        });
 
+            try {
+                qrCodeInstance = new QRCode(container, {
+                    text: text,
+                    width: size,
+                    height: size,
+                    colorDark: colorDark,
+                    colorLight: colorLight,
+                    correctLevel: eclMap[currentECL]
+                });
+            } catch (err) {
+                console.error("QR Generation error:", err);
+            }
+        }
+
+        function downloadQR() {
+            const container = document.getElementById('qrcode-box');
+            const img = container.querySelector('img');
+            const canvas = container.querySelector('canvas');
+
+            let src = "";
+            if (img && img.src) {
+                src = img.src;
+            } else if (canvas) {
+                src = canvas.toDataURL("image/png");
+            }
+
+            if (!src) {
+                showToast("ダウンロードできるQRコードがありません", true);
+                return;
+            }
+
+            const link = document.createElement('a');
+            link.href = src;
+            link.download = `qrcode_${Date.now()}.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            showToast("QRコードを保存しました");
+        }
+
+        // --- SCANNER LOGIC ---
+
+        function setScanMode(mode) {
+            const camContainer = document.getElementById('scan-cam-container');
+            const imgContainer = document.getElementById('scan-img-container');
+            const camBtn = document.getElementById('scan-mode-cam');
+            const imgBtn = document.getElementById('scan-mode-img');
+
+            if (mode === 'cam') {
+                camContainer.classList.remove('hidden');
+                imgContainer.classList.add('hidden');
+                camBtn.className = "flex-1 py-2 text-sm font-semibold rounded-lg bg-white text-indigo-600 shadow-sm transition-all";
+                imgBtn.className = "flex-1 py-2 text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all";
+            } else {
+                camContainer.classList.add('hidden');
+                imgContainer.classList.remove('hidden');
+                imgBtn.className = "flex-1 py-2 text-sm font-semibold rounded-lg bg-white text-indigo-600 shadow-sm transition-all";
+                camBtn.className = "flex-1 py-2 text-sm font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all";
+                stopCamera();
+            }
+        }
+
+        async function toggleCamera() {
+            if (isCameraScanning) {
+                stopCamera();
+            } else {
+                await startCamera();
+            }
+        }
+
+        async function startCamera() {
+            const video = document.getElementById('video');
+            try {
+                videoStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "environment" }
+                });
+                video.srcObject = videoStream;
+                video.setAttribute("playsinline", true); // Required for iOS
+                await video.play();
+
+                isCameraScanning = true;
+                updateCamButtonUI(true);
+                scanAnimationFrame();
+            } catch (err) {
+                console.error("Camera Access Error:", err);
+                showToast("カメラのアクセスに失敗しました", true);
+            }
+        }
+
+        function stopCamera() {
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                videoStream = null;
+            }
+            if (scanAnimationId) {
+                cancelAnimationFrame(scanAnimationId);
+                scanAnimationId = null;
+            }
+            isCameraScanning = false;
+            updateCamButtonUI(false);
+        }
+
+        function updateCamButtonUI(active) {
+            const icon = document.getElementById('cam-btn-icon');
+            const text = document.getElementById('cam-btn-text');
+            const btn = document.getElementById('toggle-cam-btn');
+
+            if (active) {
+                icon.className = "fa-solid fa-stop";
+                text.innerText = "カメラを停止";
+                btn.className = "w-full py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-semibold shadow-md flex items-center justify-center space-x-2 transition-all";
+            } else {
+                icon.className = "fa-solid fa-video";
+                text.innerText = "カメラを起動";
+                btn.className = "w-full py-3 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-semibold shadow-md flex items-center justify-center space-x-2 transition-all";
+            }
+        }
+
+        function scanAnimationFrame() {
+            if (!isCameraScanning) return;
+
+            const video = document.getElementById('video');
+            const canvas = document.getElementById('hidden-canvas');
+            const ctx = canvas.getContext('2d');
+
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                canvas.height = video.videoHeight;
+                canvas.width = video.videoWidth;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                    inversionAttempts: "dontInvert",
+                });
+
+                if (code && code.data) {
+                    handleScanSuccess(code.data);
+                    stopCamera();
+                    return;
+                }
+            }
+
+            scanAnimationId = requestAnimationFrame(scanAnimationFrame);
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    // Show Preview
+                    const previewBox = document.getElementById('image-preview-box');
+                    const uploadPreview = document.getElementById('upload-preview');
+                    uploadPreview.src = e.target.result;
+                    previewBox.classList.remove('hidden');
+
+                    // Process QR from image
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    ctx.drawImage(img, 0, 0, img.width, img.height);
+
+                    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const code = jsQR(imageData.data, imageData.width, imageData.height);
+
+                    if (code && code.data) {
+                        handleScanSuccess(code.data);
+                    } else {
+                        showToast("QRコードが検出できませんでした", true);
+                    }
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function handleScanSuccess(data) {
+            const resultBox = document.getElementById('scan-result');
+            const actionBtns = document.getElementById('result-actions');
+            const openBtn = document.getElementById('open-link-btn');
+
+            resultBox.value = data;
+            actionBtns.classList.remove('hidden');
+
+            // Detect if URL
+            if (isValidURL(data)) {
+                openBtn.href = data;
+                openBtn.classList.remove('hidden');
+            } else {
+                openBtn.classList.add('hidden');
+            }
+
+            showToast("QRコードを読み取りました！");
+        }
+
+        function isValidURL(string) {
+            try {
+                const url = new URL(string);
+                return url.protocol === "http:" || url.protocol === "https:";
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function copyResult() {
+            const text = document.getElementById('scan-result').value;
+            if (!text) return;
+
+            // Compatibility copy
+            const tempInput = document.createElement('textarea');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
+            showToast("クリップボードにコピーしました");
+        }
+
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-msg');
+            const toastIcon = document.getElementById('toast-icon');
+
+            toastMsg.innerText = msg;
+            if (isError) {
+                toastIcon.className = "fa-solid fa-circle-exclamation text-rose-400";
+            } else {
+                toastIcon.className = "fa-solid fa-check-circle text-emerald-400";
+            }
+
+            toast.classList.remove('translate-y-[-100px]', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-[-100px]', 'opacity-0');
+            }, 3000);
+        }
     </script>
 </body>
 </html>
